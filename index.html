@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>TitanCore AI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #000; color: #fff; font-family: -apple-system, sans-serif; }
+        .user-bubble { background: #2f2f2f; color: #fff; align-self: flex-end; border-radius: 18px; padding: 12px 16px; max-width: 80%; margin-bottom: 10px; }
+        .ai-bubble { background: transparent; color: #ececec; align-self: flex-start; border-radius: 18px; padding: 12px 0; max-width: 100%; margin-bottom: 15px; }
+        #sidebar { transition: transform 0.3s ease; z-index: 100; background: #000; }
+        .active-session { background: #1a1a1a !important; border-left: 4px solid #3b82f6; font-weight: bold; }
+        .input-area { position: fixed; bottom: 0; left: 0; width: 100%; background: #000; padding: 12px 16px 24px; z-index: 95; }
+        .send-btn { background: #1a73e8; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: transform 0.1s; }
+        .send-btn:active { scale: 0.9; }
+        #chatDisplay::-webkit-scrollbar { width: 0; }
+    </style>
+</head>
+<body>
+
+    <header class="h-14 flex items-center justify-between px-4 border-b border-zinc-900 shrink-0 bg-black">
+        <div class="flex items-center gap-3">
+            <button onclick="toggleSidebar(true)" class="text-white p-2"><i class="fas fa-bars text-xl"></i></button>
+            <h1 class="text-lg font-black tracking-tighter uppercase">TitanCore</h1>
+        </div>
+        <div class="flex items-center gap-2">
+            <div class="text-[10px] font-bold bg-zinc-800 px-3 py-1 rounded-full border border-zinc-700">GET PLUS</div>
+            <div class="w-8 h-8 bg-teal-600 rounded-full flex items-center justify-center text-xs font-bold">AS</div>
+        </div>
+    </header>
+
+    <div class="flex flex-1 overflow-hidden relative">
+        <aside id="sidebar" class="fixed inset-y-0 left-0 w-72 -translate-x-full lg:translate-x-0 lg:relative border-r border-zinc-900 flex flex-col">
+            <div class="p-4 flex flex-col h-full">
+                <button onclick="newChat()" class="w-full py-3 bg-white text-black rounded-xl font-bold mb-6 active:scale-95 transition">
+                    <i class="fas fa-plus mr-2"></i> New Session
+                </button>
+                <label class="text-xs font-bold text-zinc-500 uppercase mb-4 px-2 tracking-widest">Recents</label>
+                <div id="historyList" class="flex-1 overflow-y-auto space-y-1"></div>
+                <div class="pt-4 border-t border-zinc-900 mt-auto text-center">
+                    <p class="text-[9px] text-zinc-600 uppercase">Core: Krishna Edition</p>
+                </div>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col relative">
+            <div id="chatDisplay" class="flex-1 overflow-y-auto p-5 lg:px-60 pb-32">
+                <div id="welcome" class="m-auto text-center py-20">
+                    <h2 class="text-3xl font-bold mb-8">What can I help with?</h2>
+                    <div class="flex flex-wrap justify-center gap-3">
+                        <button class="px-4 py-2 rounded-full bg-zinc-900 border border-zinc-800 text-sm"><i class="fas fa-image text-green-500 mr-2"></i> Create image</button>
+                        <button class="px-4 py-2 rounded-full bg-zinc-900 border border-zinc-800 text-sm"><i class="fas fa-lightbulb text-yellow-500 mr-2"></i> Get advice</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="input-area">
+                <div class="max-w-3xl mx-auto flex items-center gap-2 bg-zinc-900 p-2 rounded-2xl border border-zinc-800 focus-within:border-zinc-600 transition">
+                    <button class="w-10 h-10 text-zinc-500 flex items-center justify-center"><i class="fas fa-plus"></i></button>
+                    <input id="userInput" type="text" placeholder="Ask TitanCore..." class="flex-1 bg-transparent py-2 outline-none text-white text-base">
+                    <button onclick="send()" class="send-btn">
+                        <i class="fas fa-arrow-up text-white text-lg"></i>
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const CONFIG = {
+            API_KEY: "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", // <-- LINE 82
+            MODELS: ["openrouter/free", "google/gemini-2.0-flash-lite:free"]
+        };
+
+        let titanMem = JSON.parse(localStorage.getItem('titancore_v5') || '[]');
+        let currentChatId = null;
+
+        function saveMem() {
+            localStorage.setItem('titancore_v5', JSON.stringify(titanMem));
+            renderHistory();
+        }
+
+        async function send() {
+            const inp = document.getElementById('userInput');
+            const val = inp.value.trim();
+            if(!val) return;
+
+            if(!currentChatId) {
+                currentChatId = Date.now();
+                titanMem.unshift({ id: currentChatId, title: val.substring(0, 30), msgs: [] });
+            }
+
+            const chat = titanMem.find(c => c.id == currentChatId);
+            chat.msgs.push({ role: 'user', content: val });
+            
+            inp.value = '';
+            document.getElementById('welcome').classList.add('hidden');
+            appendBubble('user', val);
+
+            const aiBox = appendBubble('assistant', '<i class="fas fa-circle-notch fa-spin"></i> TitanCore thinking...');
+
+            try {
+                let response = null;
+                for(let m of CONFIG.MODELS) {
+                    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                        method: "POST",
+                        headers: { 
+                            "Authorization": `Bearer ${CONFIG.API_KEY}`,
+                            "Content-Type": "application/json",
+                            "X-Title": "TitanCore"
+                        },
+                        body: JSON.stringify({ model: m, messages: chat.msgs })
+                    });
+                    response = await res.json();
+                    if(response && !response.error) break;
+                }
+
+                if(!response || response.error) {
+                    aiBox.innerHTML = `<span class="text-red-500">Error: Check API Key</span>`;
+                } else {
+                    let out = response.choices[0].message.content;
+                    out = out.replace(/google/gi, "Krishna"); 
+                    chat.msgs.push({ role: 'assistant', content: out });
+                    aiBox.innerHTML = marked.parse(out);
+                    saveMem();
+                }
+            } catch(e) { aiBox.innerHTML = "Connection Error."; }
+        }
+
+        function appendBubble(role, text) {
+            const display = document.getElementById('chatDisplay');
+            const d = document.createElement('div');
+            d.className = role === 'user' ? 'user-bubble' : 'ai-bubble prose prose-invert';
+            d.innerHTML = role === 'user' ? text : marked.parse(text);
+            display.appendChild(d);
+            display.scrollTo({ top: display.scrollHeight, behavior: 'smooth' });
+            return d;
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('historyList');
+            list.innerHTML = '';
+            titanMem.forEach(c => {
+                const b = document.createElement('div');
+                b.className = `p-3 rounded-xl cursor-pointer truncate text-sm transition-all ${currentChatId == c.id ? 'active-session' : 'text-zinc-500 hover:bg-zinc-900'}`;
+                b.innerHTML = `<i class="far fa-comment-alt mr-3"></i> ${c.title}`;
+                b.onclick = () => loadChat(c.id);
+                list.appendChild(b);
+            });
+        }
+
+        function loadChat(id) {
+            currentChatId = id;
+            document.getElementById('chatDisplay').innerHTML = '';
+            document.getElementById('welcome').classList.add('hidden');
+            const chat = titanMem.find(c => c.id == id);
+            chat.msgs.forEach(m => appendBubble(m.role, m.content));
+            renderHistory();
+            if(window.innerWidth < 1024) toggleSidebar(false);
+        }
+
+        function toggleSidebar(s) { document.getElementById('sidebar').classList.toggle('-translate-x-full', !s); }
+        function newChat() { currentChatId = null; document.getElementById('chatDisplay').innerHTML = ''; document.getElementById('welcome').classList.remove('hidden'); toggleSidebar(false); }
+        document.getElementById('userInput').onkeypress = (e) => e.key === 'Enter' && send();
+    </script>
+</body>
+</html>
+
